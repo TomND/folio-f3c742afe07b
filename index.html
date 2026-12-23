@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';base-uri 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src data: blob:;frame-src blob: about:;connect-src 'self';worker-src blob:;object-src 'none';form-action 'none'">
+<title>Folio · Shared view</title><link rel="icon" href="data:,">
+<style>*{box-sizing:border-box}body{margin:0;color:#183c35;background:#f8f7f1;font:16px/1.5 system-ui}main{max-width:500px;margin:24vh auto;padding:24px}h1{font:36px Georgia;letter-spacing:-.03em}small{letter-spacing:.13em;text-transform:uppercase}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#f8f7f1}progress{accent-color:#135d51;width:100%}button{background:#16574c;color:white;border:0;font:inherit;border-radius:7px;padding:8px 20px}</style>
+<main><small>Folio · Private link</small><h1 id="headline">This view needs a complete link.</h1><p id="note">Ask the person who shared it for the full address, including the part after the #.</p><progress hidden></progress><button hidden>Try again</button></main>
+<script>
+(()=>{'use strict';
+ const $=s=>document.querySelector(s), title=$('h1'),note=$('p'),bar=$('progress'),retry=$('button');
+ const secret=location.hash.slice(1).split('!')[0];if(!/^[a-zA-Z0-9_-]{43}$/.test(secret))return;
+ let key,map,child,serial=0;
+ const decode=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
+ async function read(id){
+   if(!/^[a-z0-9]+$/.test(id))throw Error();
+   const r=await fetch('./'+id+'.bin',{referrerPolicy:'no-referrer',cache:'no-cache'});if(!r.ok)throw Error();
+   const bytes=new Uint8Array(await r.arrayBuffer());
+   const compressed=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:new TextEncoder().encode(id)},key,bytes.slice(12));
+   const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+   return new Response(stream).text();
+ }
+ function toPath(path){
+   const u=new URL(path,'https://example.invalid/');if(u.origin!=='https://example.invalid')throw Error();
+      const page=u.pathname.slice(1);if(!Object.hasOwn(map,page))return {page:'Review.html',tail:''};
+   return {page,tail:u.search+u.hash};
+ }
+ async function show(){
+   const id=++serial;if(child){URL.revokeObjectURL(child.src);child.remove();child=null}
+   title.textContent='Opening shared view…';note.textContent='Decrypting locally in this browser.';bar.hidden=false;retry.hidden=true;
+   try{
+     if(!key)key=await crypto.subtle.importKey('raw',decode(secret),'AES-GCM',false,['decrypt']);
+     if(!map)map=JSON.parse(await read('index'));
+     const raw=location.hash.split('!').slice(1).join('!');const route=raw?decodeURIComponent(raw):'Review.html';
+     const {page,tail}=toPath(route);const text=await read(map[page]);if(id!==serial)return;
+     const f=document.createElement('iframe');child=f;f.setAttribute('sandbox','allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock');f.allow='fullscreen *';f.allowFullscreen=true;f.title='Shared document';f.referrerPolicy='no-referrer';
+     const html=text.replace('__VIRTUAL_URL__',()=>JSON.stringify('https://example.invalid/'+page+tail).replaceAll('<','\\u003c'));
+     f.dataset.page=page;f.src=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+     f.onload=()=>{if(id===serial){bar.hidden=true;f.focus()}};document.body.append(f);
+   }catch{title.textContent='This view could not be opened.';note.textContent='Check the complete link and use a recent version of Safari, Chrome or Firefox.';bar.hidden=true;retry.hidden=false}
+ }
+ window.addEventListener('message',e=>{
+   if(!child||e.source!==child.contentWindow||typeof e.data?.folio!=='string')return;
+   const {page,tail}=toPath(e.data.folio);const url='#'+secret+'!'+encodeURIComponent(page+tail);
+   if(url!==location.hash)location.hash=url;
+ });
+ retry.onclick=show;window.addEventListener('hashchange',()=>{if(!location.hash.startsWith('#'+secret))location.reload();else show()});show();
+})();
+</script></html>
